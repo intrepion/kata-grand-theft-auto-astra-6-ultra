@@ -104,3 +104,38 @@ test('sound and mission results update accessibility and clean up toasts', () =>
   assert.equal(state.paused,false);
   assert.equal(get('result-modal').flags.has('hidden'),true);
 });
+
+test('keyboard focus wraps both ways only while a modal is active', () => {
+  const {doc,get,state,update}=fixture();
+  get('pause-button').click();
+  assert.equal(state.paused,false,'pause is inactive on the welcome screen');
+  const dispatch=(key,shiftKey=false)=>{
+    let blocked=false;
+    doc.keydown({key,shiftKey,preventDefault(){blocked=true;}});
+    return blocked;
+  };
+  get('welcome-other').focus();
+  assert.equal(dispatch('Tab'),true);
+  assert.equal(doc.activeElement,get('start-button'));
+  assert.equal(dispatch('Tab'),false,'ordinary tab navigation inside a modal is not replaced');
+  get('game').focus();
+  assert.equal(dispatch('Tab',true),true);
+  assert.equal(doc.activeElement,get('welcome-other'));
+  get('game').focus();
+  assert.equal(dispatch('Tab'),true);
+  assert.equal(doc.activeElement,get('start-button'));
+  assert.equal(dispatch('Enter'),false);
+  get('start-button').click();
+  assert.equal(dispatch('Tab'),false,'ordinary gameplay keeps native tab navigation');
+  get('help-button').click();
+  assert.equal(state.paused,true);
+  get('pause-button').click();
+  assert.equal(get('help-modal').flags.has('hidden'),true);
+  assert.equal(state.paused,false);
+  assert.equal(doc.activeElement,get('game'));
+  get('help-button').click();
+  state.paused=false;update();
+  assert.equal(get('help-modal').flags.has('hidden'),true,'external resume closes the help overlay');
+  get('result-done').click();
+  assert.equal(state.paused,false,'dismissal cannot pause already-resumed gameplay');
+});
