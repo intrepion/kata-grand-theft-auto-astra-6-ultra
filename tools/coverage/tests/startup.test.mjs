@@ -40,13 +40,15 @@ function setup(){
   getContext(){return context}
  }
  const get=id=>{if(!elements.has(id))elements.set(id,new El());return elements.get(id)};
+ const moveTouch=get('touch-forward'), brakeTouch=get('touch-brake');
+ moveTouch.dataset={control:'w'};brakeTouch.dataset={control:'space'};
  const steps=Array.from({length:3},()=>{const e=new El();e.append(new El());return e});
  for(let i=0;i<5;i++)get('wanted').append(new El());
  const modals=['welcome','pause','help','result'].map(x=>get(x+'-modal'));
  for(const [i,id] of ['start-button','resume-button','close-help','result-done'].entries()) modals[i].append(get(id));
  modals.slice(1).forEach(m=>m.classList.add('hidden'));
  Object.assign(doc,{body:new El(),getElementById:get,
-   querySelectorAll:s=>s==='.mission-step'?steps:[],
+   querySelectorAll:s=>s==='.mission-step'?steps:s==='[data-control]'?[moveTouch,brakeTouch]:[],
    querySelector:s=>s.startsWith('#')?get(s.slice(1)):modals.find(x=>!x.flags.has('hidden'))??null,
    addEventListener:(k,f)=>doc[k]=f,createElement:()=>new El()});
  const win={devicePixelRatio:3,innerWidth:800,innerHeight:600,setTimeout:f=>timers.push(f),addEventListener:(k,f)=>win[k]=f};
@@ -62,6 +64,14 @@ test('entry starts, pauses, walks, takes and exits a vehicle, and recovers the i
  assert.deepEqual(r.sizes,[[800,600]]);
  assert.equal(get('cash').textContent,'$425');
  assert.equal(win.__vice.snapshot().started,false);
+ assert.equal(win.__vice.snapshot().paused,true);
+ const preflight=get('game');
+ let scrollPrevented=false;
+ preflight.handlers.wheel({deltaY:100,preventDefault(){scrollPrevented=true}});
+ assert.equal(scrollPrevented,true);
+ preflight.handlers.pointerdown({button:0,pointerId:12,preventDefault(){assert.fail('welcome must ignore look gestures')}});
+ assert.equal(preflight.flags.has('looking'),false);
+ win.keydown({key:'Escape',preventDefault(){}});
  assert.equal(win.__vice.snapshot().paused,true);
  get('start-button').click();
  assert.equal(doc.activeElement,get('game'));
@@ -127,5 +137,70 @@ test('entry starts, pauses, walks, takes and exits a vehicle, and recovers the i
  assert.equal(canvas.flags.has('looking'),true);
  mouse('pointercancel',0,0);assert.equal(canvas.flags.has('looking'),false);
  const orbitYaw=snapshot().cameraYaw;key('c');frame();assert.notEqual(snapshot().cameraYaw,orbitYaw);
+
+ // Editing fields and focused button activation must retain native input.
+ const inputKey=(key,target)=>{let blocked=false;win.keydown({key,target,repeat:false,preventDefault(){blocked=true}});return blocked;};
+ const editing={matches:selector=>selector==='input,textarea,select'};
+ const button={matches:()=>false,closest:selector=>selector==='button'};
+ assert.equal(inputKey('p',editing),false);
+ assert.equal(snapshot().paused,false);
+ assert.equal(inputKey(' ',button),false);
+ assert.equal(inputKey('q',button),false);
+ assert.equal(mouse('pointerdown',10,10,7,2),true);
+ assert.equal(mouse('pointerdown',13,15,8,0),false);
+ assert.equal(canvas.captured,7);
+ const lockedYaw=snapshot().cameraYaw;
+ key('p');assert.equal(snapshot().paused,true);
+ mouse('pointermove',90,40);
+ assert.equal(snapshot().cameraYaw,lockedYaw);
+ mouse('lostpointercapture',0,0);
+ assert.equal(canvas.flags.has('looking'),false);
+ assert.equal(mouse('pointerdown',10,10,9,0),false);
+ const stopped=snapshot();
+ const pointer=id=>({pointerId:id,preventDefault(){}});
+ get('touch-forward').handlers.pointerdown(pointer(8));
+ get('touch-forward').handlers.pointerup();
+ frame();assert.deepEqual([snapshot().x,snapshot().z],[stopped.x,stopped.z]);
+ doc.visibilitychange();win.blur();
+ assert.equal(snapshot().paused,true);
+ get('resume-button').click();
+ win.__vice.teleport(0,10);
+ // Recover once while storage refuses persistence; the paid recovery still
+ // restores player control. The fixture simulates a browser storage refusal.
+ const previousCash=snapshot().cash;
+ Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{setItem(){throw Error('write refused');}}});
+ key('r');
+ assert.equal(snapshot().cash,previousCash-250);
+ assert.equal(get('result-title').textContent,'Back on the road.');
+ get('result-done').click();
+ assert.equal(snapshot().onFoot,true);
+ win.__vice.teleport(0,10);
+ const touch=get('touch-forward'), from=snapshot();
+ touch.handlers.pointerdown(pointer(9));
+ frame();
+ const movedByTouch=snapshot();
+ assert.equal(touch.captured,9);
+ assert.ok(Math.hypot(movedByTouch.x-from.x,movedByTouch.z-from.z)>.02);
+ touch.handlers.pointercancel();
+ frame();
+ assert.deepEqual([snapshot().x,snapshot().z],[movedByTouch.x,movedByTouch.z]);
+ for(let i=0;i<12;i++)frame();
+ const beforeZoom=snapshot();
+ const cameraDistance=s=>Math.hypot(s.cameraX-s.x,s.cameraZ-s.z);
+ canvas.handlers.wheel({deltaY:-400,preventDefault(){}});
+ for(let i=0;i<3;i++)frame();
+ assert.ok(cameraDistance(snapshot()) < cameraDistance(beforeZoom) - .2, 'wheel zoom brings the camera closer');
+ mouse('pointerdown',100,100);
+ mouse('pointermove',170,110);
+ mouse('pointerup',170,110);
+ const newYaw=snapshot().cameraYaw;
+ get('camera-reset').click();frame();
+ assert.notEqual(snapshot().cameraYaw,newYaw);
+
+ for(const [x,z,district] of [[-90,0,'MARINA BAY'],[90,0,'OCEAN DRIVE'],[0,-70,'NORTHSIDE'],[0,75,'PALM PROMENADE']]) {
+  win.__vice.teleport(x,z);
+  for(let i=0;i<3;i++)frame();
+  assert.equal(get('district').textContent,district);
+ }
 
 });
