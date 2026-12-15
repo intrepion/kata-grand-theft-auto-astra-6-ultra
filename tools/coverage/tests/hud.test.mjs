@@ -139,3 +139,20 @@ test('keyboard focus wraps both ways only while a modal is active', () => {
   get('result-done').click();
   assert.equal(state.paused,false,'dismissal cannot pause already-resumed gameplay');
 });
+
+test('focus is not trapped when a dialog has no usable controls', () => {
+  const {doc,get}=fixture();
+  get('welcome-modal').children.length=0;
+  const previous=doc.activeElement;
+  let prevented=false;
+  doc.keydown({key:'Tab',preventDefault(){prevented=true;}});
+  assert.equal(prevented,false);
+  assert.equal(doc.activeElement,previous);
+});
+
+test('startup identifies missing HUD markup before attaching listeners', () => {
+  const {doc}=fixture();
+  const get=doc.getElementById;
+  doc.getElementById=id=>id==='speed'?null:get(id);
+  assert.throws(()=>new HUD({}), /Missing HUD element: speed/);
+});
